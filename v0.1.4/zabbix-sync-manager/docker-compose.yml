@@ -1,0 +1,161 @@
+services:
+  zbx1-db:
+    profiles: ["lab"]
+    image: mysql:8.0
+    container_name: zbx-sync-zbx1-db
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_bin
+      - --log-bin-trust-function-creators=1
+    environment:
+      MYSQL_DATABASE: zabbix
+      MYSQL_USER: zabbix
+      MYSQL_PASSWORD: zabbix_pwd
+      MYSQL_ROOT_PASSWORD: root_pwd
+    volumes:
+      - zbx1-db-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -proot_pwd --silent"]
+      interval: 5s
+      timeout: 4s
+      retries: 40
+    restart: unless-stopped
+
+  zbx1-server:
+    profiles: ["lab"]
+    image: zabbix/zabbix-server-mysql:${ZABBIX_TAG:-alpine-7.0.22}
+    container_name: zbx-sync-zbx1-server
+    environment:
+      DB_SERVER_HOST: zbx1-db
+      MYSQL_DATABASE: zabbix
+      MYSQL_USER: zabbix
+      MYSQL_PASSWORD: zabbix_pwd
+      MYSQL_ROOT_PASSWORD: root_pwd
+      ZBX_SERVER_NAME: Zabbix-1-Lab
+    depends_on:
+      zbx1-db:
+        condition: service_healthy
+    ports:
+      - "10061:10051"
+    restart: unless-stopped
+
+  zbx1-web:
+    profiles: ["lab"]
+    image: zabbix/zabbix-web-nginx-mysql:${ZABBIX_TAG:-alpine-7.0.22}
+    container_name: zbx-sync-zbx1-web
+    environment:
+      ZBX_SERVER_HOST: zbx1-server
+      ZBX_SERVER_NAME: Zabbix-1-Lab
+      DB_SERVER_HOST: zbx1-db
+      MYSQL_DATABASE: zabbix
+      MYSQL_USER: zabbix
+      MYSQL_PASSWORD: zabbix_pwd
+      PHP_TZ: America/Manaus
+      ZBX_SESSION_NAME: zbx_sync_z1_session
+    depends_on:
+      zbx1-db:
+        condition: service_healthy
+      zbx1-server:
+        condition: service_started
+    ports:
+      - "8081:8080"
+    restart: unless-stopped
+
+  zbx2-db:
+    profiles: ["lab"]
+    image: mysql:8.0
+    container_name: zbx-sync-zbx2-db
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_bin
+      - --log-bin-trust-function-creators=1
+    environment:
+      MYSQL_DATABASE: zabbix
+      MYSQL_USER: zabbix
+      MYSQL_PASSWORD: zabbix_pwd
+      MYSQL_ROOT_PASSWORD: root_pwd
+    volumes:
+      - zbx2-db-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -proot_pwd --silent"]
+      interval: 5s
+      timeout: 4s
+      retries: 40
+    restart: unless-stopped
+
+  zbx2-server:
+    profiles: ["lab"]
+    image: zabbix/zabbix-server-mysql:${ZABBIX_TAG:-alpine-7.0.22}
+    container_name: zbx-sync-zbx2-server
+    environment:
+      DB_SERVER_HOST: zbx2-db
+      MYSQL_DATABASE: zabbix
+      MYSQL_USER: zabbix
+      MYSQL_PASSWORD: zabbix_pwd
+      MYSQL_ROOT_PASSWORD: root_pwd
+      ZBX_SERVER_NAME: Zabbix-2-Lab
+    depends_on:
+      zbx2-db:
+        condition: service_healthy
+    ports:
+      - "10062:10051"
+    restart: unless-stopped
+
+  zbx2-web:
+    profiles: ["lab"]
+    image: zabbix/zabbix-web-nginx-mysql:${ZABBIX_TAG:-alpine-7.0.22}
+    container_name: zbx-sync-zbx2-web
+    environment:
+      ZBX_SERVER_HOST: zbx2-server
+      ZBX_SERVER_NAME: Zabbix-2-Lab
+      DB_SERVER_HOST: zbx2-db
+      MYSQL_DATABASE: zabbix
+      MYSQL_USER: zabbix
+      MYSQL_PASSWORD: zabbix_pwd
+      PHP_TZ: America/Manaus
+      ZBX_SESSION_NAME: zbx_sync_z2_session
+    depends_on:
+      zbx2-db:
+        condition: service_healthy
+      zbx2-server:
+        condition: service_started
+    ports:
+      - "8082:8080"
+    restart: unless-stopped
+
+  sync-backend:
+    build: ./backend
+    container_name: zbx-sync-backend
+    environment:
+      SETTINGS_PATH: /data/connections.json
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    volumes:
+      - ./data:/data
+    restart: unless-stopped
+
+  sync-frontend:
+    build: ./frontend
+    container_name: zbx-sync-frontend
+    depends_on:
+      - sync-backend
+    ports:
+      - "8095:80"
+    restart: unless-stopped
+
+  lab-seed:
+    profiles: ["lab"]
+    build: ./backend
+    container_name: zbx-sync-lab-seed
+    command: ["python", "seed_lab.py"]
+    environment:
+      LAB_USER_PASSWORD: ${LAB_USER_PASSWORD:-N7!xQ4@pL2#vR8-k}
+    depends_on:
+      zbx1-web:
+        condition: service_started
+      zbx2-web:
+        condition: service_started
+    restart: "no"
+
+volumes:
+  zbx1-db-data:
+  zbx2-db-data:
